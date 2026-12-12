@@ -10,18 +10,18 @@
 </head>
 <body><main>
 <div id="stage"><canvas id="canvas" width="1080" height="1920" aria-label="Audio reactive ring and scrolling waveform"></canvas></div>
-<aside><h1>viz / 02</h1>
+<aside><h1>viz / 03</h1>
 <audio id="audio" controls preload="metadata" src="./loop-Cape%20fear-3.wav"></audio>
 <button id="restart">Restart</button><button id="full">Full screen</button>
-<label>Ring size<input id="size" type="range" min="15" max="220" value="42"></label>
-<label>Ring horizontal position<input id="rx" type="range" min="5" max="95" value="85"></label>
-<label>Ring vertical position<input id="ry" type="range" min="5" max="95" value="82"></label>
+<label>Ring size<input id="size" type="range" min="15" max="220" value="132"></label>
+<label>Ring horizontal position<input id="rx" type="range" min="5" max="95" value="50"></label>
+<label>Ring vertical position<input id="ry" type="range" min="5" max="95" value="40"></label>
 <label>Ring opacity<input id="ro" type="range" min="0" max="100" value="100"></label>
-<label>Stroke<input id="stroke" type="range" min="1" max="30" value="12"></label>
-<label>Deformation<input id="shape" type="range" min="0" max="100" value="85"></label>
+<label>Stroke<input id="stroke" type="range" min="1" max="34" value="28"></label>
+<label>Deformation<input id="shape" type="range" min="0" max="105" value="85"></label>
 <label>Pulse<input id="pulse" type="range" min="0" max="100" value="75"></label>
 <label>Elasticity<input id="elastic" type="range" min="0" max="100" value="45"></label>
-<label>Waveform opacity<input id="wo" type="range" min="0" max="100" value="45"></label>
+<label>Waveform opacity<input id="wo" type="range" min="0" max="100" value="0"></label>
 <label>Waveform height<input id="wh" type="range" min="10" max="220" value="70"></label>
 <label>Waveform speed<input id="speed" type="range" min="20" max="180" value="75"></label>
 <p id="status" role="status">Press play to begin.</p></aside></main>
@@ -112,6 +112,10 @@ audio.addEventListener('error',()=>{byId('status').textContent='Audio could not 
 byId('restart').addEventListener('click',()=>{audio.currentTime=0;audio.play().catch(e=>{byId('status').textContent=e.message;});});
 byId('full').addEventListener('click',async()=>{try{if(stage.requestFullscreen)await stage.requestFullscreen();else byId('status').textContent='Fullscreen is not supported in this browser.';}catch(e){byId('status').textContent=e.message;}});
 byId('speed').addEventListener('input',reset);
+byId('rx').addEventListener('input',event=>{
+ const slider=event.currentTarget;
+ if(Math.abs(Number(slider.value)-50)<=2)slider.value=50;
+});
 window.addEventListener('pagehide',()=>{cancelAnimationFrame(frame);},{once:true});
 frame=requestAnimationFrame(render);
 </script></body></html>
