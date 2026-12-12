@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>viz — prototype</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#111;color:#eee;font:14px system-ui}main{display:grid;grid-template-columns:minmax(0,1fr) 280px;min-height:100dvh;align-items:center;gap:24px;padding:24px}#stage{position:relative;aspect-ratio:9/16;width:min(100%,calc((100dvh - 48px)*9/16));margin:auto;background:#111;outline:1px solid #333}canvas{width:100%;height:100%;display:block}aside{display:grid;gap:12px}label{display:grid;gap:4px}input[type=range]{width:100%;accent-color:#ddd}button{padding:12px;background:#292929;color:white;border:1px solid #555;border-radius:6px}audio{width:100%}#stage:fullscreen{width:100%;height:100%;outline:none;display:grid;place-items:center}#stage:fullscreen canvas{width:auto;height:100%;max-width:100%;object-fit:contain;aspect-ratio:9/16}@media(max-width:650px){main{grid-template-columns:1fr;padding:12px}#stage{width:min(100%,360px)}}
+</style>
+</head>
+<body><main>
+<div id="stage"><canvas id="canvas" width="1080" height="1920" aria-label="Audio reactive ring and scrolling waveform"></canvas></div>
+<aside><h1>viz / 01</h1>
+<audio id="audio" controls preload="metadata" src="./loop-Cape%20fear-3.wav"></audio>
+<button id="restart">Restart</button><button id="full">Full screen</button>
+<label>Ring size<input id="size" type="range" min="15" max="220" value="42"></label>
+<label>Ring horizontal position<input id="rx" type="range" min="5" max="95" value="85"></label>
+<label>Ring vertical position<input id="ry" type="range" min="5" max="95" value="82"></label>
+<label>Ring opacity<input id="ro" type="range" min="0" max="100" value="100"></label>
+<label>Stroke<input id="stroke" type="range" min="1" max="12" value="4"></label>
+<label>Deformation<input id="shape" type="range" min="0" max="100" value="65"></label>
+<label>Pulse<input id="pulse" type="range" min="0" max="100" value="45"></label>
+<label>Elasticity<input id="elastic" type="range" min="0" max="100" value="45"></label>
+<label>Waveform opacity<input id="wo" type="range" min="0" max="100" value="45"></label>
+<label>Waveform height<input id="wh" type="range" min="10" max="220" value="70"></label>
+<label>Waveform speed<input id="speed" type="range" min="20" max="180" value="75"></label>
+<p id="status" role="status">Press play to begin.</p></aside></main>
+<script>
+'use strict';
+const byId=id=>document.getElementById(id);
+const audio=byId('audio'),canvas=byId('canvas'),ctx=canvas.getContext('2d'),stage=byId('stage');
+const W=1080,H=1920;
+const value=id=>Number(byId(id).value);
+let ac,analyser,spectrum,samples,frame=0,last=0,previousBass=0,previousMid=0;
+const signals=Array.from({length:4},()=>({x:0,v:0}));
+const history=[];
+let nextBar=0;
+function initialise(){
+ if(ac)return;
+ const AudioContext=window.AudioContext||window.webkitAudioContext;
+ ac=new AudioContext();
+ analyser=ac.createAnalyser();analyser.fftSize=2048;analyser.smoothingTimeConstant=0.15;
+ spectrum=new Float32Array(analyser.frequencyBinCount);samples=new Float32Array(analyser.fftSize);
+ const source=ac.createMediaElementSource(audio);source.connect(analyser);analyser.connect(ac.destination);
+}
+function band(low,high){
+ const hz=ac.sampleRate/analyser.fftSize;
+ let sum=0,n=0;
+ for(let i=Math.max(1,Math.ceil(low/hz));i<=Math.min(spectrum.length-1,Math.floor(high/hz));i++){
+  sum+=Math.pow(10,spectrum[i]/20);n++;
+ }
+ return Math.min(1,Math.sqrt(sum/Math.max(1,n))*2.8);
+}
+function spring(s,target,dt){
+ const stiffness=90+value('elastic')*2;
+ const damping=2*Math.sqrt(stiffness)*0.72;
+ for(let remaining=dt;remaining>0;){const step=Math.min(remaining,1/120);s.v+=(stiffness*(target-s.x)-damping*s.v)*step;s.x+=s.v*step;remaining-=step;}
+}
+function lobe(a,centre,width){return Math.exp((Math.cos(a-centre)-1)/width);}
+function drawRing(){
+ const [bass,snare,kick,hat]=signals.map(s=>Math.max(0,s.x));
+ const r=value('size')*1.5*(1+kick*value('pulse')/100);
+ const x=W*value('rx')/100,y=H*value('ry')/100,amount=value('shape')/100;
+ const points=Array.from({length:32},(_,i)=>{
+  const a=i*Math.PI/16;
+  const radius=r*(1+amount*(bass*lobe(a,-Math.PI/3,.15)*.65+snare*lobe(a,Math.PI*.72,.10)*.65+hat*.06*Math.sin(a*3+.5)));
+  return [x+Math.cos(a)*radius,y+Math.sin(a)*radius];
+ });
+ ctx.globalAlpha=value('ro')/100;ctx.strokeStyle='#fff';ctx.lineWidth=value('stroke')*1.5*(1+kick*.5+snare*.3);ctx.lineJoin='round';
+ ctx.beginPath();
+ for(let i=0;i<points.length;i++){
+  const p=points[i],q=points[(i+1)%points.length],mx=(p[0]+q[0])/2,my=(p[1]+q[1])/2;
+  if(i===0){const prev=points[points.length-1];ctx.moveTo((prev[0]+p[0])/2,(prev[1]+p[1])/2);}
+  ctx.quadraticCurveTo(p[0],p[1],mx,my);
+ }
+ ctx.closePath();ctx.stroke();ctx.globalAlpha=1;
+}
+function drawWave(){
+ const speed=value('speed')*3,spacing=9,y=H*value('ry')/100;
+ ctx.fillStyle='#fff';
+ for(const bar of history){
+  const x=(audio.currentTime-bar.time)*speed;
+  if(x<0||x>W)continue;
+  const h=Math.max(3,bar.peak*value('wh')*3);
+  ctx.globalAlpha=value('wo')/100*Math.min(1,(W-x)/180);
+  ctx.fillRect(x,y-h/2,spacing*.55,h);
+ }
+ ctx.globalAlpha=1;
+}
+function render(now){
+ const dt=Math.min(.05,(now-last)/1000||.016);last=now;
+ let targets=[0,0,0,0];
+ if(analyser&&!audio.paused&&!audio.ended){
+  analyser.getFloatFrequencyData(spectrum);analyser.getFloatTimeDomainData(samples);
+  const bass=band(35,150),mid=band(160,2400),hat=band(5000,11000);
+  const kick=Math.min(1,Math.max(0,bass-previousBass)*4+bass*.35);
+  const snare=Math.min(1,Math.max(0,mid-previousMid)*5+mid*.2);
+  previousBass=bass;previousMid=mid;targets=[bass,snare,kick,hat];
+  const t=audio.currentTime,interval=9/(value('speed')*3);
+  if(t>=nextBar){let peak=0;for(const sample of samples)peak=Math.max(peak,Math.abs(sample));history.push({time:t,peak});nextBar=t+interval;}
+  while(history.length&&(t-history[0].time>20||history.length>600))history.shift();
+ }
+ signals.forEach((s,i)=>spring(s,targets[i],dt));
+ ctx.fillStyle='#111';ctx.fillRect(0,0,W,H);drawWave();drawRing();
+ frame=requestAnimationFrame(render);
+}
+function reset(){history.length=0;nextBar=audio.currentTime;previousBass=previousMid=0;signals.forEach(s=>{s.x=0;s.v=0;});}
+audio.addEventListener('play',async()=>{try{initialise();await ac.resume();byId('status').textContent='Playing';}catch(e){audio.pause();byId('status').textContent=e.message;}});
+audio.addEventListener('pause',()=>{byId('status').textContent='Paused';});
+audio.addEventListener('seeking',reset);
+audio.addEventListener('error',()=>{byId('status').textContent='Audio could not be loaded.';});
+byId('restart').addEventListener('click',()=>{audio.currentTime=0;audio.play().catch(e=>{byId('status').textContent=e.message;});});
+byId('full').addEventListener('click',async()=>{try{if(stage.requestFullscreen)await stage.requestFullscreen();else byId('status').textContent='Fullscreen is not supported in this browser.';}catch(e){byId('status').textContent=e.message;}});
+byId('speed').addEventListener('input',reset);
+window.addEventListener('pagehide',()=>{cancelAnimationFrame(frame);},{once:true});
+frame=requestAnimationFrame(render);
+</script></body></html>
