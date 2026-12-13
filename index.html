@@ -12,7 +12,7 @@
 </head>
 <body><main>
 <div id="stage"><canvas id="canvas" width="1080" height="1920" aria-label="Audio reactive ring and scrolling waveform"></canvas></div>
-<aside><h1>viz / 06</h1>
+<aside><h1>viz / 07</h1>
 <video id="media" playsinline preload="metadata" src="./loop-Cape%20fear-3.wav" aria-hidden="true"></video>
 <label>Load media<input id="load" type="file" accept="video/*,audio/*"></label>
 <button id="play">Play / pause</button>
@@ -119,15 +119,44 @@ media.addEventListener('play',async()=>{try{initialise();await ac.resume();byId(
 media.addEventListener('pause',()=>{byId('status').textContent='Paused';});
 media.addEventListener('seeking',reset);
 media.addEventListener('error',()=>{byId('status').textContent='Media could not be loaded.';});
-let localURL;
-byId('load').addEventListener('change',event=>{
- const file=event.target.files[0];if(!file)return;
+let localURL, selection=0;
+const dbPromise=new Promise((resolve,reject)=>{
+ const request=indexedDB.open('viz-media',1);
+ request.onupgradeneeded=()=>request.result.createObjectStore('media');
+ request.onsuccess=()=>resolve(request.result);
+ request.onerror=()=>reject(request.error);
+});
+async function storedMedia(file){
+ const db=await dbPromise;
+ return new Promise((resolve,reject)=>{
+  const tx=db.transaction('media',file?'readwrite':'readonly');
+  const store=tx.objectStore('media');
+  const request=file?store.put({blob:file,name:file.name},'latest'):store.get('latest');
+  tx.oncomplete=()=>resolve(request.result);
+  tx.onabort=tx.onerror=()=>reject(tx.error||request.error);
+ });
+}
+function loadMedia(blob,name){
  media.pause();
  if(localURL)URL.revokeObjectURL(localURL);
- localURL=URL.createObjectURL(file);
+ localURL=URL.createObjectURL(blob);
  media.src=localURL;media.load();reset();
- byId('status').textContent='Loaded: '+file.name;
+ byId('status').textContent='Loaded: '+name;
+}
+byId('load').addEventListener('change',async event=>{
+ const file=event.target.files[0];if(!file)return;
+ const current=++selection;
+ loadMedia(file,file.name);
+ try{
+  await storedMedia(file);
+  if(current===selection)byId('status').textContent='Saved on this device: '+file.name;
+ }catch(e){
+  if(current===selection)byId('status').textContent='Loaded, but could not save locally: '+file.name;
+ }
 });
+storedMedia().then(saved=>{
+ if(saved&&!selection)loadMedia(saved.blob,saved.name);
+}).catch(()=>{if(!selection)byId('status').textContent='Local media storage unavailable. Select a file to play.';});
 async function play(){
  try{initialise();await ac.resume();await media.play();}
  catch(e){byId('status').textContent=e.message;}
