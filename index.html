@@ -5,13 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>viz — prototype</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#111;color:#eee;font:14px system-ui}main{display:grid;grid-template-columns:minmax(0,1fr) 280px;min-height:100dvh;align-items:center;gap:24px;padding:24px}#stage{position:relative;aspect-ratio:9/16;width:min(100%,calc((100dvh - 48px)*9/16));margin:auto;background:#111;outline:1px solid #333}canvas{width:100%;height:100%;display:block}aside{display:grid;gap:12px}label{display:grid;gap:4px}input[type=range]{width:100%;accent-color:#ddd}button{padding:12px;background:#292929;color:white;border:1px solid #555;border-radius:6px}audio{width:100%}#stage:fullscreen{width:100%;height:100%;outline:none;display:grid;place-items:center}#stage:fullscreen canvas{width:auto;height:100%;max-width:100%;object-fit:contain;aspect-ratio:9/16}@media(max-width:650px){main{grid-template-columns:1fr;padding:12px}#stage{width:min(100%,360px)}}
+*{box-sizing:border-box}body{margin:0;background:#111;color:#eee;font:14px system-ui}main{display:grid;grid-template-columns:minmax(0,1fr) 280px;min-height:100dvh;align-items:center;gap:24px;padding:24px}#stage{position:relative;aspect-ratio:9/16;width:min(100%,calc((100dvh - 48px)*9/16));margin:auto;background:#111;outline:1px solid #333}canvas{width:100%;height:100%;display:block}aside{display:grid;gap:12px}label{display:grid;gap:4px}input[type=range]{width:100%;accent-color:#ddd}button{padding:12px;background:#292929;color:white;border:1px solid #555;border-radius:6px}#media{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}#stage:fullscreen{width:100%;height:100%;outline:none;display:grid;place-items:center}#stage:fullscreen canvas{width:auto;height:100%;max-width:100%;object-fit:contain;aspect-ratio:9/16}@media(max-width:650px){main{grid-template-columns:1fr;padding:12px}#stage{width:min(100%,360px)}}
+.recording main{padding:0;display:grid;place-items:center;height:100dvh;overflow:hidden}.recording aside{display:none}.recording #stage{width:min(100vw,56.25dvh);outline:none}
 </style>
 </head>
 <body><main>
 <div id="stage"><canvas id="canvas" width="1080" height="1920" aria-label="Audio reactive ring and scrolling waveform"></canvas></div>
-<aside><h1>viz / 04</h1>
-<audio id="audio" controls preload="metadata" src="./loop-Cape%20fear-3.wav"></audio>
+<aside><h1>viz / 05</h1>
+<video id="media" playsinline preload="metadata" src="./loop-Cape%20fear-3.wav" aria-hidden="true"></video>
+<label>Load media<input id="load" type="file" accept="video/*,audio/*"></label>
+<button id="play">Play / pause</button>
 <button id="restart">Restart</button><button id="full">Full screen</button>
 <label>Ring size<input id="size" type="range" min="15" max="220" value="132"></label>
 <label>Ring horizontal position<input id="rx" type="range" min="5" max="95" value="50"></label>
@@ -28,7 +31,7 @@
 <script>
 'use strict';
 const byId=id=>document.getElementById(id);
-const audio=byId('audio'),canvas=byId('canvas'),ctx=canvas.getContext('2d'),stage=byId('stage');
+const media=byId('media'),canvas=byId('canvas'),ctx=canvas.getContext('2d'),stage=byId('stage');
 const W=1080,H=1920;
 const value=id=>Number(byId(id).value);
 let ac,analyser,spectrum,samples,frame=0,last=0,previousBass=0,previousMid=0;
@@ -41,7 +44,7 @@ function initialise(){
  ac=new AudioContext();
  analyser=ac.createAnalyser();analyser.fftSize=2048;analyser.smoothingTimeConstant=0.15;
  spectrum=new Float32Array(analyser.frequencyBinCount);samples=new Float32Array(analyser.fftSize);
- const source=ac.createMediaElementSource(audio);source.connect(analyser);analyser.connect(ac.destination);
+ const source=ac.createMediaElementSource(media);source.connect(analyser);analyser.connect(ac.destination);
 }
 function band(low,high){
  const hz=ac.sampleRate/analyser.fftSize;
@@ -79,7 +82,7 @@ function drawWave(){
  const speed=value('speed')*3,spacing=9,y=H*value('ry')/100;
  ctx.fillStyle='#fff';
  for(const bar of history){
-  const x=(audio.currentTime-bar.time)*speed;
+  const x=(media.currentTime-bar.time)*speed;
   if(x<0||x>W)continue;
   const h=Math.max(3,bar.peak*value('wh')*3);
   ctx.globalAlpha=value('wo')/100*Math.min(1,(W-x)/180);
@@ -90,27 +93,48 @@ function drawWave(){
 function render(now){
  const dt=Math.min(.05,(now-last)/1000||.016);last=now;
  let targets=[0,0,0,0];
- if(analyser&&!audio.paused&&!audio.ended){
+ if(analyser&&!media.paused&&!media.ended){
   analyser.getFloatFrequencyData(spectrum);analyser.getFloatTimeDomainData(samples);
   const bass=band(35,150),mid=band(160,2400),hat=band(5000,11000);
   const kick=Math.min(1,Math.max(0,bass-previousBass)*7+bass*.45);
   const snare=Math.min(1,Math.max(0,mid-previousMid)*9+mid*.35);
   previousBass=bass;previousMid=mid;targets=[bass,snare,kick,hat];
-  const t=audio.currentTime,interval=9/(value('speed')*3);
+  const t=media.currentTime,interval=9/(value('speed')*3);
   if(t>=nextBar){let peak=0;for(const sample of samples)peak=Math.max(peak,Math.abs(sample));history.push({time:t,peak});nextBar=t+interval;}
   while(history.length&&(t-history[0].time>20||history.length>600))history.shift();
  }
  signals.forEach((s,i)=>spring(s,targets[i],dt));
- ctx.fillStyle='#111';ctx.fillRect(0,0,W,H);drawWave();drawRing();
+ ctx.fillStyle='#111';ctx.fillRect(0,0,W,H);
+ if(media.videoWidth&&media.videoHeight&&media.readyState>=2){
+  const scale=Math.max(W/media.videoWidth,H/media.videoHeight);
+  const w=media.videoWidth*scale,h=media.videoHeight*scale;
+  ctx.drawImage(media,(W-w)/2,(H-h)/2,w,h);
+ }
+ drawWave();drawRing();
  frame=requestAnimationFrame(render);
 }
-function reset(){history.length=0;nextBar=audio.currentTime;previousBass=previousMid=0;signals.forEach(s=>{s.x=0;s.v=0;});}
-audio.addEventListener('play',async()=>{try{initialise();await ac.resume();byId('status').textContent='Playing';}catch(e){audio.pause();byId('status').textContent=e.message;}});
-audio.addEventListener('pause',()=>{byId('status').textContent='Paused';});
-audio.addEventListener('seeking',reset);
-audio.addEventListener('error',()=>{byId('status').textContent='Audio could not be loaded.';});
-byId('restart').addEventListener('click',()=>{audio.currentTime=0;audio.play().catch(e=>{byId('status').textContent=e.message;});});
-byId('full').addEventListener('click',async()=>{try{if(stage.requestFullscreen)await stage.requestFullscreen();else byId('status').textContent='Fullscreen is not supported in this browser.';}catch(e){byId('status').textContent=e.message;}});
+function reset(){history.length=0;nextBar=media.currentTime;previousBass=previousMid=0;signals.forEach(s=>{s.x=0;s.v=0;});}
+media.addEventListener('play',async()=>{try{initialise();await ac.resume();byId('status').textContent='Playing';}catch(e){media.pause();byId('status').textContent=e.message;}});
+media.addEventListener('pause',()=>{byId('status').textContent='Paused';});
+media.addEventListener('seeking',reset);
+media.addEventListener('error',()=>{byId('status').textContent='Media could not be loaded.';});
+let localURL;
+byId('load').addEventListener('change',event=>{
+ const file=event.target.files[0];if(!file)return;
+ media.pause();
+ if(localURL)URL.revokeObjectURL(localURL);
+ localURL=URL.createObjectURL(file);
+ media.src=localURL;media.load();reset();
+ byId('status').textContent='Loaded: '+file.name;
+});
+async function play(){
+ try{initialise();await ac.resume();await media.play();}
+ catch(e){byId('status').textContent=e.message;}
+}
+byId('play').addEventListener('click',()=>{if(media.paused)play();else media.pause();});
+byId('restart').addEventListener('click',()=>{media.currentTime=0;reset();play();});
+byId('full').addEventListener('click',async()=>{try{if(stage.requestFullscreen)await stage.requestFullscreen();else document.body.classList.add('recording');}catch(e){document.body.classList.add('recording');}});
+stage.addEventListener('click',()=>document.body.classList.remove('recording'));
 byId('speed').addEventListener('input',reset);
 byId('rx').addEventListener('input',event=>{
  const slider=event.currentTarget;
