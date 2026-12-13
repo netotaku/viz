@@ -12,11 +12,11 @@
 </head>
 <body><main>
 <div id="stage"><canvas id="canvas" width="1080" height="1920" aria-label="Audio reactive ring and scrolling waveform"></canvas></div>
-<aside><h1>viz / 07</h1>
+<aside><h1>viz / 08</h1>
 <video id="media" playsinline preload="metadata" src="./loop-Cape%20fear-3.wav" aria-hidden="true"></video>
 <label>Load media<input id="load" type="file" accept="video/*,audio/*"></label>
 <button id="play">Play / pause</button>
-<button id="restart">Restart</button><button id="full">Full screen</button>
+<button id="restart">Restart</button><button id="full">Full screen</button><button id="export">Export MP4</button><a id="download" hidden>Save MP4</a>
 <label>Ring size<input id="size" type="range" min="15" max="220" value="132"></label>
 <label>Ring horizontal position<input id="rx" type="range" min="5" max="95" value="50"></label>
 <label>Ring vertical position<input id="ry" type="range" min="5" max="95" value="40"></label>
@@ -35,7 +35,7 @@ const byId=id=>document.getElementById(id);
 const media=byId('media'),canvas=byId('canvas'),ctx=canvas.getContext('2d'),stage=byId('stage');
 const W=1080,H=1920;
 const value=id=>Number(byId(id).value);
-let ac,analyser,spectrum,samples,frame=0,last=0,previousBass=0,previousMid=0;
+let ac,analyser,recordAudio,spectrum,samples,frame=0,last=0,previousBass=0,previousMid=0;
 const signals=Array.from({length:4},()=>({x:0,v:0}));
 const history=[];
 let nextBar=0;
@@ -45,7 +45,7 @@ function initialise(){
  ac=new AudioContext();
  analyser=ac.createAnalyser();analyser.fftSize=2048;analyser.smoothingTimeConstant=0.15;
  spectrum=new Float32Array(analyser.frequencyBinCount);samples=new Float32Array(analyser.fftSize);
- const source=ac.createMediaElementSource(media);source.connect(analyser);analyser.connect(ac.destination);
+ const source=ac.createMediaElementSource(media);source.connect(analyser);analyser.connect(ac.destination);recordAudio=ac.createMediaStreamDestination();analyser.connect(recordAudio);
 }
 function band(low,high){
  const hz=ac.sampleRate/analyser.fftSize;
@@ -165,6 +165,55 @@ byId('play').addEventListener('click',()=>{if(media.paused)play();else media.pau
 byId('restart').addEventListener('click',()=>{media.currentTime=0;reset();play();});
 byId('full').addEventListener('click',async()=>{try{if(stage.requestFullscreen)await stage.requestFullscreen();else document.body.classList.add('recording');}catch(e){document.body.classList.add('recording');}});
 stage.addEventListener('click',()=>document.body.classList.remove('recording'));
+
+byId('export').addEventListener('click',async()=>{
+ const button=byId('export'),link=byId('download'),status=byId('status');
+ let recorder,stream;
+ const controls=[...document.querySelectorAll('aside input,aside button')];
+ try{
+  if(!window.MediaRecorder||!canvas.captureStream)throw Error('Canvas recording is unavailable in this Safari version.');
+  const mime=['video/mp4;codecs=avc1,mp4a.40.2','video/mp4'].find(t=>MediaRecorder.isTypeSupported(t));
+  if(!mime)throw Error('MP4 recording is unavailable in this Safari version.');
+  if(!Number.isFinite(media.duration)||media.duration<=0)throw Error('Load media first.');
+  initialise();await ac.resume();media.pause();
+  controls.forEach(el=>el.disabled=true);
+  if(link.href)URL.revokeObjectURL(link.href);link.hidden=true;link.removeAttribute('href');
+  if(media.currentTime!==0){
+   await new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>{media.removeEventListener('seeked',done);reject(Error('Could not restart media.'));},5000);
+    function done(){clearTimeout(timer);resolve();}
+    media.addEventListener('seeked',done,{once:true});media.currentTime=0;
+   });
+  }
+  reset();
+  stream=canvas.captureStream(30);
+  const combined=new MediaStream([...stream.getVideoTracks(),...recordAudio.stream.getAudioTracks()]);
+  recorder=new MediaRecorder(combined,{mimeType:mime,videoBitsPerSecond:12000000,audioBitsPerSecond:256000});
+  const chunks=[];
+  const finished=new Promise((resolve,reject)=>{
+   recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+   recorder.onstop=()=>resolve(new Blob(chunks,{type:'video/mp4'}));
+   recorder.onerror=e=>reject(e.error||Error('Recording failed.'));
+  });
+  const ended=()=>{if(recorder.state!=='inactive')recorder.stop();};
+  media.addEventListener('ended',ended,{once:true});
+  try{
+   recorder.start(1000);
+   await media.play();
+   status.textContent='Exporting in real time. Keep Safari open until playback ends.';
+   const blob=await finished;
+   if(!blob.size)throw Error('Recording was empty.');
+   link.href=URL.createObjectURL(blob);link.download='visualiser.mp4';link.hidden=false;
+   status.textContent='Export complete. Tap Save MP4.';
+  }finally{media.removeEventListener('ended',ended);}
+ }catch(e){status.textContent=e.message;}
+ finally{
+  if(recorder&&recorder.state!=='inactive')recorder.stop();
+  if(stream)stream.getVideoTracks().forEach(t=>t.stop());
+  controls.forEach(el=>el.disabled=false);
+ }
+});
+
 byId('speed').addEventListener('input',reset);
 byId('rx').addEventListener('input',event=>{
  const slider=event.currentTarget;
